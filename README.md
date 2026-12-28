@@ -102,3 +102,6 @@ If port 3000 is busy, run `$env:PORT="3001"` before `npm start`.
 * **Persistent IP Firewall:** Blocking an IP in UniShield persists in PostgreSQL and enforces an `"Access Restricted"` screen on connected portals (`nexustechautomation.me`).
 * **Log Management & Export:** Filter logs by attack type or blocked status, export filtered logs to CSV, and manage retention (1 day, 7 days, or clear all).
 * **AI Security Assistant:** Built-in SOC helper for quick CVE, KEV, and mitigation guidance.
+## Safety when running locally
+- A live DATABASE_URL means Block and Clear change real data.
+- Never commit env files.
