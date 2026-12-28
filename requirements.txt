@@ -1,4 +1,9 @@
-﻿flask
+flask
 flask-cors
 requests
 pydantic
+pandas
+matplotlib
+pydantic-settings
+python-dotenv
+psycopg2-binary
