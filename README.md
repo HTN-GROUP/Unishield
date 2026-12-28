@@ -45,16 +45,17 @@
 ## 📂 Key Repository Structure
 
 ```text
-├── backend/
-│   ├── server.py           # Flask API, database, IP blocking & AI chat
-│   ├── etl_pipeline.py     # NVD & CISA KEV extraction and transformation
-│   └── requirements.txt    # Backend dependencies
-├── frontend/
-│   └── src/
-│       ├── app.js          # Main SOC dashboard
-│       └── components/     # Header, Explorer, LiveLogs, Chatbot
-├── test_db.py              # Database connection test
-└── docker-compose.yml      # Docker configuration
+├── server.py               # Flask API, Neon DB persistence, IP firewall & AI chat endpoints
+├── etl_pipeline.py         # NVD & CISA KEV extraction, pandas/Pydantic transformation & log parsing
+├── test_db.py              # PostgreSQL connectivity & table verification script
+├── requirements.txt        # Python backend dependencies
+├── package.json            # React frontend dependencies & build scripts
+└── src/
+    ├── App.js              # Main SOC Dashboard UI (Overview, Fix First, Attack Map, CVE Explorer)
+    ├── components/
+    │   └── Chatbot.js      # Interactive AI Security Assistant widget
+    └── utils/
+        └── unishieldTracker.js  # Real-time traffic & attack telemetry tracker
 ```
 
 ---
@@ -75,24 +76,20 @@
 
 ---
 
-## ⚙️ Local Setup & Installation (Windows PowerShell)
+## ⚙️ Local Setup & Installation
 
-### 1. Backend
-```powershell
-pip install -r backend/requirements.txt
-$env:DATABASE_URL="<your-connection-string>"
-python backend/server.py
+### 1. Backend Setup (Python / Flask)
+```bash
+pip install -r requirements.txt
+export DATABASE_URL="postgresql://<user>:<password>@<host>/<dbname>?sslmode=require"
+python server.py
 ```
-The backend runs on port 5001. Without `DATABASE_URL`, it shows sample logs.
 
-### 2. Frontend (second terminal)
-```powershell
-cd frontend
-npm install --legacy-peer-deps
-$env:REACT_APP_API_URL="http://localhost:5001"
+### 2. Frontend Setup (React)
+```bash
+npm install
 npm start
 ```
-If port 3000 is busy, run `$env:PORT="3001"` before `npm start`.
 
 ---
 
@@ -102,9 +99,3 @@ If port 3000 is busy, run `$env:PORT="3001"` before `npm start`.
 * **Persistent IP Firewall:** Blocking an IP in UniShield persists in PostgreSQL and enforces an `"Access Restricted"` screen on connected portals (`nexustechautomation.me`).
 * **Log Management & Export:** Filter logs by attack type or blocked status, export filtered logs to CSV, and manage retention (1 day, 7 days, or clear all).
 * **AI Security Assistant:** Built-in SOC helper for quick CVE, KEV, and mitigation guidance.
-## Safety when running locally
-- A live DATABASE_URL means Block and Clear change real data.
-- Never commit env files.
-
-## Known limitation
-- The Docker backend expects backend/package.json, which is missing. Run server.py with Python instead.

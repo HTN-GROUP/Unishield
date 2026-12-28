@@ -1,310 +1,205 @@
+
 import os
 import requests
 import pandas as pd
-import matplotlib.pyplot as plt
 import psycopg2
 
-from typing import Optional
 from pydantic import BaseModel, Field, ValidationError
+from typing import Optional
 from dotenv import load_dotenv
 
 
-# Environment variables
+# ==========================================
+# 1. ENVIRONMENT CONFIGURATION
+# ==========================================
+
 load_dotenv()
 
 DATABASE_URL = os.getenv("DATABASE_URL")
-NVD_API_KEY = os.getenv("NVD_API_KEY", "").strip()
-
-USING_SAMPLE_DATA = False
+NVD_API_KEY = os.getenv("NVD_API_KEY")
 
 
-# 1. Pydantic Validation Model
+# ==========================================
+# 2. PYDANTIC DATA MODEL
+# ==========================================
 
 class VulnerabilityRecord(BaseModel):
-    cve_id: str = Field(min_length=1)
-    description: str = Field(min_length=1)
-
+    cve_id: str
+    description: str
     cvss_score: Optional[float] = Field(
-        None,
-        ge=0,
-        le=10
+        default=None,
+        ge=0.0,
+        le=10.0
     )
-
-    severity: str = "UNKNOWN"
+    severity: Optional[str] = "UNKNOWN"
     is_kev: bool = False
 
 
-# 2. Extract Data from APIs
+# ==========================================
+# 3. EXTRACT DATA FROM NVD AND CISA KEV
+# ==========================================
 
 def extract_data():
 
-    global USING_SAMPLE_DATA
-
-    print("\nSTEP 1: DATA EXTRACTION")
+    print("\nStep 1: Extracting data from NVD and CISA KEV...")
 
     vulnerabilities = []
     kev_cves = set()
 
-    # CISA KEV API
-
+    # Fetch CISA KEV catalog
     kev_url = (
-        "https://www.cisa.gov/sites/default/files/"
-        "feeds/known_exploited_vulnerabilities.json"
+        "https://www.cisa.gov/sites/default/files/feeds/"
+        "known_exploited_vulnerabilities.json"
     )
 
     try:
+        response = requests.get(kev_url, timeout=20)
+        response.raise_for_status()
 
-        response = requests.get(
-            kev_url,
-            timeout=15
-        )
+        kev_data = response.json()
 
-        print("CISA Status:", response.status_code)
+        for item in kev_data.get("vulnerabilities", []):
+            cve_id = item.get("cveID")
 
-        if response.status_code == 200:
+            if cve_id:
+                kev_cves.add(cve_id)
 
-            data = response.json()
-
-            for item in data.get("vulnerabilities", []):
-
-                cve_id = item.get("cveID")
-
-                if cve_id:
-                    kev_cves.add(cve_id)
-
-            print("KEV Records:", len(kev_cves))
-
-        else:
-
-            print("CISA API unavailable")
+        print(f"CISA KEV records loaded: {len(kev_cves)}")
 
     except requests.RequestException as error:
+        print(f"CISA KEV API error: {error}")
 
-        print("CISA API Error:", error)
-
-
-    # NVD API
-
-    nvd_url = (
-        "https://services.nvd.nist.gov/"
-        "rest/json/cves/2.0"
-    )
+    # Fetch NVD vulnerability data
+    nvd_url = "https://services.nvd.nist.gov/rest/json/cves/2.0"
 
     headers = {
         "User-Agent": "UniShield-Security-App/1.0"
     }
 
-
-    params = {
-        "resultsPerPage": 100
-    }
+    if NVD_API_KEY:
+        headers["apiKey"] = NVD_API_KEY
 
     try:
-
         response = requests.get(
             nvd_url,
             headers=headers,
-            params=params,
-            timeout=20
+            timeout=30
         )
 
-        print("NVD Status:", response.status_code)
+        response.raise_for_status()
 
-        # New diagnostic lines
+        nvd_data = response.json()
+        items = nvd_data.get("vulnerabilities", [])
 
-        print("Request URL:", response.url)
+        for item in items:
 
-        print(
-            "API Key Present:",
-            bool(NVD_API_KEY)
-        )
+            cve_item = item.get("cve", {})
+            cve_id = cve_item.get("id")
 
-        print(
-            "NVD Message:",
-            response.headers.get("message")
-        )
+            if not cve_id:
+                continue
 
-        if response.status_code == 200:
+            # Extract English description
+            descriptions = cve_item.get("descriptions", [])
 
-            data = response.json()
+            description = next(
+                (
+                    d.get("value")
+                    for d in descriptions
+                    if d.get("lang") == "en"
+                ),
+                "No description available"
+            )
 
-            for item in data.get("vulnerabilities", []):
+            # Extract CVSS score and severity
+            cvss_score = None
+            severity = "UNKNOWN"
 
-                cve = item.get("cve", {})
+            metrics = cve_item.get("metrics", {})
 
-                cve_id = cve.get("id")
+            cvss_metrics = (
+                metrics.get("cvssMetricV31")
+                or metrics.get("cvssMetricV30")
+            )
 
-                description = "No description available"
+            if cvss_metrics:
 
-                for desc in cve.get("descriptions", []):
-
-                    if desc.get("lang") == "en":
-
-                        description = desc.get(
-                            "value",
-                            description
-                        )
-
-                        break
-
-                score = 0.0
-                severity = "UNKNOWN"
-
-                metrics = cve.get("metrics", {})
-
-                cvss = (
-                    metrics.get("cvssMetricV31")
-                    or metrics.get("cvssMetricV30")
+                cvss_data = cvss_metrics[0].get(
+                    "cvssData", {}
                 )
 
-                if cvss:
+                cvss_score = cvss_data.get("baseScore")
 
-                    cvss_data = cvss[0].get(
-                        "cvssData",
-                        {}
-                    )
+                severity = cvss_data.get(
+                    "baseSeverity", "UNKNOWN"
+                ).upper()
 
-                    score = cvss_data.get(
-                        "baseScore",
-                        0.0
-                    )
+            # Check CISA KEV membership
+            is_kev = cve_id in kev_cves
 
-                    severity = cvss_data.get(
-                        "baseSeverity",
-                        "UNKNOWN"
-                    )
+            vulnerabilities.append({
+                "cve_id": cve_id,
+                "description": description[:500],
+                "cvss_score": cvss_score,
+                "severity": severity,
+                "is_kev": is_kev
+            })
 
-                vulnerabilities.append({
-
-                    "cve_id": cve_id,
-
-                    "description": description[:500],
-
-                    "cvss_score": score,
-
-                    "severity": severity,
-
-                    "is_kev": cve_id in kev_cves
-                })
-
-        elif response.status_code == 429:
-
-            print("API Rate Limit Exceeded")
-
-        elif response.status_code >= 500:
-
-            print("NVD Server Error")
-
-        else:
-
-            print("NVD API Request Failed")
-
-    except requests.exceptions.Timeout:
-
-        print("NVD API Request Timeout")
+        print(
+            f"NVD records successfully extracted: "
+            f"{len(vulnerabilities)}"
+        )
 
     except requests.RequestException as error:
+        print(f"NVD API error: {error}")
 
-        print("NVD API Error:", error)
-
-
-    # Existing sample fallback
-
-    if not vulnerabilities:
-
-        USING_SAMPLE_DATA = True
-
-        print("Warning: Using SAMPLE DATA")
-
-        vulnerabilities = [
-
-            {
-                "cve_id": "CVE-2023-1111",
-                "description": "Sample medium vulnerability",
-                "cvss_score": 5.3,
-                "severity": "MEDIUM",
-                "is_kev": False
-            },
-
-            {
-                "cve_id": "CVE-2023-2222",
-                "description": "Sample critical vulnerability",
-                "cvss_score": 9.8,
-                "severity": "CRITICAL",
-                "is_kev": True
-            },
-
-            {
-                "cve_id": "CVE-2023-3333",
-                "description": "Sample high vulnerability",
-                "cvss_score": 7.5,
-                "severity": "HIGH",
-                "is_kev": False
-            },
-
-            {
-                "cve_id": "CVE-2023-4444",
-                "description": "Sample low vulnerability",
-                "cvss_score": 3.1,
-                "severity": "LOW",
-                "is_kev": False
-            }
-        ]
-
-    print("Extracted Rows:", len(vulnerabilities))
+    except ValueError as error:
+        print(f"NVD JSON parsing error: {error}")
 
     return vulnerabilities
 
 
-# 3. Transform and Validate
+# ==========================================
+# 4. TRANSFORM AND VALIDATE DATA
+# ==========================================
 
 def transform_and_validate(raw_data):
 
-    print("\nSTEP 2: DATA TRANSFORMATION")
+    print("\nStep 2: Transforming and validating data...")
+
+    if not raw_data:
+        print("No data available for transformation.")
+        return []
 
     df = pd.DataFrame(raw_data)
 
-    print("Before Cleaning:", len(df))
-
-    # Remove duplicate CVE IDs
-
-    df = df.drop_duplicates(
-        subset=["cve_id"]
-    )
+    # Remove duplicate CVE records
+    df = df.drop_duplicates(subset=["cve_id"])
 
     # Handle missing values
-
-    df["severity"] = df["severity"].fillna(
-        "UNKNOWN"
-    )
-
-    df["cvss_score"] = df["cvss_score"].fillna(
-        0.0
-    )
-
     df["description"] = df["description"].fillna(
         "No description available"
     )
 
-    print("After Cleaning:", len(df))
+    df["severity"] = df["severity"].fillna("UNKNOWN")
+
+    df["is_kev"] = df["is_kev"].fillna(False)
+
+    # Keep missing CVSS scores as None
+    df["cvss_score"] = df["cvss_score"].where(
+        pd.notna(df["cvss_score"]), None
+    )
 
     validated_records = []
-    rejected_records = []
 
     for _, row in df.iterrows():
 
         try:
-
             record = VulnerabilityRecord(
-
                 cve_id=row["cve_id"],
-
                 description=row["description"],
-
                 cvss_score=row["cvss_score"],
-
                 severity=row["severity"],
-
                 is_kev=row["is_kev"]
             )
 
@@ -313,266 +208,115 @@ def transform_and_validate(raw_data):
             )
 
         except ValidationError as error:
-
-            rejected_records.append(
-                row.to_dict()
-            )
-
             print(
-                "Rejected:",
-                row.get("cve_id"),
-                error
+                f"Validation failed for "
+                f"{row['cve_id']}: {error}"
             )
 
-    # Save rejected records
-
-    pd.DataFrame(rejected_records).to_csv(
-
-        "rejected_records.csv",
-
-        index=False
+    print(
+        f"Valid records: {len(validated_records)}"
     )
-
-    print("Valid Records:", len(validated_records))
-
-    print("Rejected Records:", len(rejected_records))
 
     return validated_records
 
 
-# 4. CSV Export and Verification
-
-def save_csv(records):
-
-    print("\nSTEP 3: CSV EXPORT")
-
-    columns = [
-
-        "cve_id",
-
-        "description",
-
-        "cvss_score",
-
-        "severity",
-
-        "is_kev"
-    ]
-
-    df = pd.DataFrame(
-        records,
-        columns=columns
-    )
-
-    df.to_csv(
-
-        "vulnerabilities.csv",
-
-        index=False
-    )
-
-    loaded_df = pd.read_csv(
-        "vulnerabilities.csv"
-    )
-
-    print("CSV Saved Successfully")
-
-    print("CSV Rows:", len(loaded_df))
-
-    return loaded_df
-
-
-# 5. Exploratory Data Analysis
-
-def perform_eda(df):
-
-    print("\nSTEP 4: EXPLORATORY DATA ANALYSIS")
-
-    if df.empty:
-
-        print("No data available for EDA")
-
-        return
-
-    print("\nDataset Shape:")
-
-    print(df.shape)
-
-    print("\nMissing Values:")
-
-    print(df.isnull().sum())
-
-    print("\nDuplicate Records:")
-
-    print(df.duplicated().sum())
-
-    print("\nSeverity Distribution:")
-
-    print(df["severity"].value_counts())
-
-    print("\nAverage CVSS Score:")
-
-    print(df["cvss_score"].mean())
-
-    print("\nKEV Distribution:")
-
-    print(df["is_kev"].value_counts())
-
-    # Severity graph
-
-    df["severity"].value_counts().plot(
-
-        kind="bar",
-
-        title="Vulnerability Severity Distribution",
-
-        xlabel="Severity",
-
-        ylabel="Total Vulnerabilities"
-    )
-
-    plt.tight_layout()
-
-    plt.savefig("severity_analysis.png")
-
-    plt.close()
-
-    print("\nEDA Graph Saved Successfully")
-
-
-# 6. Load Data into Neon Database
+# ==========================================
+# 5. LOAD DATA INTO NEON POSTGRESQL
+# ==========================================
 
 def load_to_neon(records):
 
-    print("\nSTEP 5: DATABASE LOADING")
+    print("\nStep 3: Loading data into Neon PostgreSQL...")
 
     if not records:
-
-        print("No records to load")
-
+        print("No valid records available for database loading.")
         return
 
     if not DATABASE_URL:
-
-        print("DATABASE_URL not found")
-
+        print("Error: DATABASE_URL is missing from .env file.")
         return
+
+    connection = None
 
     try:
 
-        connection = psycopg2.connect(
-            DATABASE_URL
-        )
+        connection = psycopg2.connect(DATABASE_URL)
 
-        cursor = connection.cursor()
+        with connection.cursor() as cursor:
 
-        # Preserve existing database table
-
-        cursor.execute("""
-
-            CREATE TABLE IF NOT EXISTS vulnerabilities (
-
-                cve_id VARCHAR(50) PRIMARY KEY,
-
-                description TEXT,
-
-                cvss_score NUMERIC(3,1),
-
-                severity VARCHAR(20),
-
-                is_kev BOOLEAN
-
-            );
-
-        """)
-
-        for rec in records:
-
+            # Create table only if it does not already exist
             cursor.execute("""
+                CREATE TABLE IF NOT EXISTS vulnerabilities (
+                    cve_id VARCHAR(50) PRIMARY KEY,
+                    description TEXT,
+                    cvss_score NUMERIC(3,1),
+                    severity VARCHAR(20),
+                    is_kev BOOLEAN DEFAULT FALSE
+                );
+            """)
 
+            # Insert new records or update existing records
+            insert_query = """
                 INSERT INTO vulnerabilities (
-
                     cve_id,
-
                     description,
-
                     cvss_score,
-
                     severity,
-
                     is_kev
-
                 )
-
                 VALUES (%s, %s, %s, %s, %s)
 
                 ON CONFLICT (cve_id)
-
                 DO UPDATE SET
-
                     description = EXCLUDED.description,
-
                     cvss_score = EXCLUDED.cvss_score,
-
                     severity = EXCLUDED.severity,
-
                     is_kev = EXCLUDED.is_kev;
+            """
 
-            """, (
+            values = [
+                (
+                    rec["cve_id"],
+                    rec["description"],
+                    rec["cvss_score"],
+                    rec["severity"],
+                    rec["is_kev"]
+                )
+                for rec in records
+            ]
 
-                rec["cve_id"],
-
-                rec["description"],
-
-                rec["cvss_score"],
-
-                rec["severity"],
-
-                rec["is_kev"]
-
-            ))
+            cursor.executemany(insert_query, values)
 
         connection.commit()
 
-        cursor.close()
+        print(
+            f"Successfully loaded {len(records)} "
+            "records into Neon PostgreSQL!"
+        )
 
-        connection.close()
+    except psycopg2.Error as error:
 
-        print("Neon Database Updated Successfully")
+        if connection:
+            connection.rollback()
 
-    except Exception as error:
+        print(f"Database loading failed: {error}")
 
-        print("Database Loading Failed:", error)
+    finally:
+
+        if connection:
+            connection.close()
 
 
-# 7. Main ETL Pipeline
+# ==========================================
+# 6. MAIN ETL EXECUTION
+# ==========================================
 
 if __name__ == "__main__":
 
-    print("\n===== UniShield ETL Pipeline =====")
+    raw_data = extract_data()
 
-    raw = extract_data()
+    cleaned_data = transform_and_validate(raw_data)
 
-    cleaned_valid_data = transform_and_validate(
-        raw
-    )
+    load_to_neon(cleaned_data)
 
-    df = save_csv(
-        cleaned_valid_data
-    )
-
-    perform_eda(df)
-
-    if USING_SAMPLE_DATA:
-
-        print(
-            "Sample data: database loading skipped."
-        )
-
-    else:
-
-        load_to_neon(
-            cleaned_valid_data
-        )
-
-    print("\n===== ETL Pipeline Finished =====")
+    print("\nUniShield ETL Pipeline Execution Completed!")

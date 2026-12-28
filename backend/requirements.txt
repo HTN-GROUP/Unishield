@@ -3,8 +3,3 @@ flask-cors
 requests
 pydantic
 pg8000
-pandas
-matplotlib
-pydantic-settings
-python-dotenv
-psycopg2-binary

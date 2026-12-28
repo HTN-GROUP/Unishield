@@ -5,6 +5,3 @@ backend/node_modules/
 .env
 __pycache__/
 *.log
-
-env
-testdb.env
