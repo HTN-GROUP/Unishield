@@ -105,3 +105,6 @@ If port 3000 is busy, run `$env:PORT="3001"` before `npm start`.
 ## Safety when running locally
 - A live DATABASE_URL means Block and Clear change real data.
 - Never commit env files.
+
+## Known limitation
+- The Docker backend expects backend/package.json, which is missing. Run server.py with Python instead.
