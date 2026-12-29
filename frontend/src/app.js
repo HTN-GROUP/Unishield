@@ -1,4 +1,15 @@
-
+import {
+    PieChart,
+    Pie,
+    Cell,
+    BarChart,
+    Bar,
+    XAxis,
+    YAxis,
+    CartesianGrid,
+    Tooltip,
+    ResponsiveContainer
+} from 'recharts';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import VideoBackground from './components/VideoBackground';
 import Header from './components/Header';
@@ -552,7 +563,39 @@ function App() {
 
         URL.revokeObjectURL(url);
     };
+    // VULNERABILITY SEVERITY GRAPH
+    const severityLevels = [
+        { name: 'Critical', color: '#ef4444' },
+        { name: 'High', color: '#f97316' },
+        { name: 'Medium', color: '#eab308' },
+        { name: 'Low', color: '#22c55e' },
+        { name: 'Unknown', color: '#94a3b8' }
+    ];
 
+    const severityChartData = severityLevels.map(item => ({
+        ...item,
+        value: vulnerabilities.filter(v => {
+            const severity = String(v.severity || '')
+                .trim()
+                .toUpperCase();
+
+            if (item.name === 'Unknown') {
+                return ![
+                    'CRITICAL',
+                    'HIGH',
+                    'MEDIUM',
+                    'LOW'
+                ].includes(severity);
+            }
+
+            return severity === item.name.toUpperCase();
+        }).length
+    }));
+
+    const maxSeverity = Math.max(
+        1,
+        ...severityChartData.map(item => item.value)
+    );
     // DASHBOARD COUNTS
     const criticalCount = vulnerabilities.filter(
         v => (v.severity || '').toUpperCase() === 'CRITICAL'
@@ -805,7 +848,236 @@ function App() {
                                     Software ranked by severity, active exploitation and number of vulnerabilities.
                                 </p>
                             </div>
+                            {/* VULNERABILITY EDA DASHBOARD */}
+                            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
 
+                                {/* DONUT CHART */}
+                                <div className="bg-black/70 border border-white/20 rounded-xl p-6 shadow-xl text-white">
+
+                                    <h3 className="text-xl font-bold">
+                                        Vulnerability Distribution
+                                    </h3>
+
+                                    <p className="text-sm text-gray-400 mb-4">
+                                        Severity percentage breakdown
+                                    </p>
+
+                                    {vulnerabilities.length > 0 ? (
+
+                                        <>
+                                            <div className="relative w-full h-[300px]">
+
+                                                <ResponsiveContainer width="100%" height="100%">
+
+                                                    <PieChart>
+
+                                                        <Pie
+                                                            data={severityChartData.filter(
+                                                                item => item.value > 0
+                                                            )}
+                                                            dataKey="value"
+                                                            nameKey="name"
+                                                            cx="50%"
+                                                            cy="50%"
+                                                            innerRadius={75}
+                                                            outerRadius={110}
+                                                            paddingAngle={4}
+                                                            stroke="none"
+                                                        >
+
+                                                            {severityChartData
+                                                                .filter(item => item.value > 0)
+                                                                .map(item => (
+
+                                                                    <Cell
+                                                                        key={item.name}
+                                                                        fill={item.color}
+                                                                    />
+
+                                                                ))}
+
+                                                        </Pie>
+
+                                                        <Tooltip
+                                                            contentStyle={{
+                                                                backgroundColor: '#111827',
+                                                                border: '1px solid #374151',
+                                                                borderRadius: '10px',
+                                                                color: '#ffffff'
+                                                            }}
+                                                            itemStyle={{ color: '#ffffff' }}
+                                                        />
+
+                                                    </PieChart>
+
+                                                </ResponsiveContainer>
+
+                                                <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+
+                                                    <span className="text-4xl font-black">
+                                                        {vulnerabilities.length}
+                                                    </span>
+
+                                                    <span className="text-xs text-gray-400 uppercase">
+                                                        Total CVEs
+                                                    </span>
+
+                                                </div>
+
+                                            </div>
+
+                                            <div className="space-y-3">
+
+                                                {severityChartData.map(item => (
+
+                                                    <div
+                                                        key={item.name}
+                                                        className="flex justify-between items-center text-sm"
+                                                    >
+
+                                                        <div className="flex items-center gap-2">
+
+                                                            <span
+                                                                className="w-3 h-3 rounded-full"
+                                                                style={{
+                                                                    backgroundColor: item.color
+                                                                }}
+                                                            />
+
+                                                            <span>{item.name}</span>
+
+                                                        </div>
+
+                                                        <span className="font-bold">
+
+                                                            {item.value}
+
+                                                            <span className="text-gray-400 ml-2">
+
+                                                                (
+                                                                {(
+                                                                    item.value /
+                                                                    vulnerabilities.length *
+                                                                    100
+                                                                ).toFixed(1)}
+                                                                %)
+
+                                                            </span>
+
+                                                        </span>
+
+                                                    </div>
+
+                                                ))}
+
+                                            </div>
+
+                                        </>
+
+                                    ) : (
+
+                                        <div className="h-[300px] flex items-center justify-center text-gray-400">
+                                            No vulnerability data available.
+                                        </div>
+
+                                    )}
+
+                                </div>
+
+                                {/* BAR CHART */}
+                                <div className="bg-black/70 border border-white/20 rounded-xl p-6 shadow-xl text-white">
+
+                                    <h3 className="text-xl font-bold">
+                                        Vulnerability Severity Analysis
+                                    </h3>
+
+                                    <p className="text-sm text-gray-400 mb-6">
+                                        Number of CVEs in each severity category
+                                    </p>
+
+                                    <div className="w-full h-[350px]">
+
+                                        <ResponsiveContainer width="100%" height="100%">
+
+                                            <BarChart
+                                                data={severityChartData}
+                                                margin={{
+                                                    top: 20,
+                                                    right: 15,
+                                                    left: 0,
+                                                    bottom: 10
+                                                }}
+                                            >
+
+                                                <CartesianGrid
+                                                    strokeDasharray="3 3"
+                                                    stroke="#374151"
+                                                    vertical={false}
+                                                />
+
+                                                <XAxis
+                                                    dataKey="name"
+                                                    stroke="#9ca3af"
+                                                    tick={{ fontSize: 12 }}
+                                                />
+
+                                                <YAxis
+                                                    allowDecimals={false}
+                                                    stroke="#9ca3af"
+                                                />
+
+                                                <Tooltip
+                                                    cursor={{
+                                                        fill: '#ffffff10'
+                                                    }}
+                                                    contentStyle={{
+                                                        backgroundColor: '#111827',
+                                                        border: '1px solid #374151',
+                                                        borderRadius: '10px',
+                                                        color: '#ffffff'
+                                                    }}
+                                                    itemStyle={{ color: '#ffffff' }}
+                                                />
+
+                                                <Bar
+                                                    dataKey="value"
+                                                    name="Vulnerabilities"
+                                                    radius={[8, 8, 0, 0]}
+                                                    maxBarSize={65}
+                                                >
+
+                                                    {severityChartData.map(item => (
+
+                                                        <Cell
+                                                            key={item.name}
+                                                            fill={item.color}
+                                                        />
+
+                                                    ))}
+
+                                                </Bar>
+
+                                            </BarChart>
+
+                                        </ResponsiveContainer>
+
+                                    </div>
+
+                                    <div className="mt-4 border-t border-white/20 pt-4 flex justify-between text-sm">
+
+                                        <span className="text-gray-400">
+                                            Total Vulnerabilities
+                                        </span>
+
+                                        <span className="font-bold text-cyan-400">
+                                            {vulnerabilities.length}
+                                        </span>
+
+                                    </div>
+
+                                </div>
+
+                            </div>
                             <div className="grid grid-cols-4 gap-6 bg-black/40 backdrop-blur-md p-6 border border-white/25 shadow-sm rounded">
 
                                 <div className="border-r border-white/10 pr-4">
@@ -1013,11 +1285,10 @@ function App() {
                                                     <tr
                                                         key={v.cve_id || idx}
                                                         onClick={() => setSelectedVuln(v)}
-                                                        className={`hover:bg-white/10 cursor-pointer transition-colors ${
-                                                            selectedVuln?.cve_id === v.cve_id
-                                                                ? 'bg-white/15'
-                                                                : ''
-                                                        }`}
+                                                        className={`hover:bg-white/10 cursor-pointer transition-colors ${selectedVuln?.cve_id === v.cve_id
+                                                            ? 'bg-white/15'
+                                                            : ''
+                                                            }`}
                                                     >
                                                         <td className="p-3.5 font-mono font-bold text-red-400">
                                                             {v.cve_id || 'N/A'}
@@ -1117,44 +1388,40 @@ function App() {
 
                                     <button
                                         onClick={() => setLogFilter('ALL')}
-                                        className={`px-3.5 py-2 text-xs font-bold rounded border transition-all ${
-                                            logFilter === 'ALL'
-                                                ? 'bg-[#6b1d1d] text-white border-red-500'
-                                                : 'bg-black/40 border-white/20 text-white hover:bg-white/10'
-                                        }`}
+                                        className={`px-3.5 py-2 text-xs font-bold rounded border transition-all ${logFilter === 'ALL'
+                                            ? 'bg-[#6b1d1d] text-white border-red-500'
+                                            : 'bg-black/40 border-white/20 text-white hover:bg-white/10'
+                                            }`}
                                     >
                                         ALL ({liveLogs.length})
                                     </button>
 
                                     <button
                                         onClick={() => setLogFilter('ATTACKS')}
-                                        className={`px-3.5 py-2 text-xs font-bold rounded border transition-all ${
-                                            logFilter === 'ATTACKS'
-                                                ? 'bg-red-600 text-white border-red-400'
-                                                : 'bg-black/40 border-white/20 text-red-400 hover:bg-white/10'
-                                        }`}
+                                        className={`px-3.5 py-2 text-xs font-bold rounded border transition-all ${logFilter === 'ATTACKS'
+                                            ? 'bg-red-600 text-white border-red-400'
+                                            : 'bg-black/40 border-white/20 text-red-400 hover:bg-white/10'
+                                            }`}
                                     >
                                         THREATS ({attackCount})
                                     </button>
 
                                     <button
                                         onClick={() => setLogFilter('NORMAL')}
-                                        className={`px-3.5 py-2 text-xs font-bold rounded border transition-all ${
-                                            logFilter === 'NORMAL'
-                                                ? 'bg-emerald-600 text-white border-emerald-400'
-                                                : 'bg-black/40 border-white/20 text-emerald-400 hover:bg-white/10'
-                                        }`}
+                                        className={`px-3.5 py-2 text-xs font-bold rounded border transition-all ${logFilter === 'NORMAL'
+                                            ? 'bg-emerald-600 text-white border-emerald-400'
+                                            : 'bg-black/40 border-white/20 text-emerald-400 hover:bg-white/10'
+                                            }`}
                                     >
                                         NORMAL ({liveLogs.length - attackCount})
                                     </button>
 
                                     <button
                                         onClick={() => setLogFilter('BLOCKED')}
-                                        className={`px-3.5 py-2 text-xs font-bold rounded border transition-all ${
-                                            logFilter === 'BLOCKED'
-                                                ? 'bg-amber-600 text-white border-amber-400'
-                                                : 'bg-black/40 border-white/20 text-amber-300 hover:bg-white/10'
-                                        }`}
+                                        className={`px-3.5 py-2 text-xs font-bold rounded border transition-all ${logFilter === 'BLOCKED'
+                                            ? 'bg-amber-600 text-white border-amber-400'
+                                            : 'bg-black/40 border-white/20 text-amber-300 hover:bg-white/10'
+                                            }`}
                                     >
                                         BLOCKED ({blockedIps.length})
                                     </button>
@@ -1237,11 +1504,10 @@ function App() {
                                     <button
                                         type="button"
                                         onClick={() => setAutoBlockRepeaters(prev => !prev)}
-                                        className={`px-3 py-2 text-xs font-bold rounded border transition-all ${
-                                            autoBlockRepeaters
-                                                ? 'bg-red-700 text-white border-red-400'
-                                                : 'bg-black/60 text-white/80 border-white/20 hover:bg-white/10'
-                                        }`}
+                                        className={`px-3 py-2 text-xs font-bold rounded border transition-all ${autoBlockRepeaters
+                                            ? 'bg-red-700 text-white border-red-400'
+                                            : 'bg-black/60 text-white/80 border-white/20 hover:bg-white/10'
+                                            }`}
                                     >
                                         {autoBlockRepeaters
                                             ? 'AUTO-BLOCK >=5 HITS: ON'
@@ -1251,11 +1517,10 @@ function App() {
                                     <button
                                         type="button"
                                         onClick={() => setAutoSync(prev => !prev)}
-                                        className={`px-3 py-2 text-xs font-bold rounded border transition-all ${
-                                            autoSync
-                                                ? 'bg-emerald-700 text-white border-emerald-400'
-                                                : 'bg-black/60 text-white/80 border-white/20 hover:bg-white/10'
-                                        }`}
+                                        className={`px-3 py-2 text-xs font-bold rounded border transition-all ${autoSync
+                                            ? 'bg-emerald-700 text-white border-emerald-400'
+                                            : 'bg-black/60 text-white/80 border-white/20 hover:bg-white/10'
+                                            }`}
                                     >
                                         {autoSync
                                             ? 'LIVE SYNC: ON (5s)'
@@ -1348,11 +1613,10 @@ function App() {
                                                     prev === name ? 'ALL' : name
                                                 )
                                             }
-                                            className={`px-3 py-1 rounded border transition-all ${
-                                                attackTypeFilter === name
-                                                    ? 'bg-red-600 text-white border-red-400'
-                                                    : 'bg-black/50 text-white/80 border-white/15 hover:bg-white/10'
-                                            }`}
+                                            className={`px-3 py-1 rounded border transition-all ${attackTypeFilter === name
+                                                ? 'bg-red-600 text-white border-red-400'
+                                                : 'bg-black/50 text-white/80 border-white/15 hover:bg-white/10'
+                                                }`}
                                         >
                                             {name}: <strong>{count}</strong>
                                         </button>
@@ -1453,20 +1717,18 @@ function App() {
                                                         <tr
                                                             key={log.id || idx}
                                                             onClick={() => setInspectedLog(log)}
-                                                            className={`cursor-pointer transition-colors ${
-                                                                isBlocked
-                                                                    ? 'bg-amber-950/30 hover:bg-amber-900/35'
-                                                                    : isAttack
-                                                                        ? 'bg-red-950/30 hover:bg-red-900/40'
-                                                                        : 'hover:bg-white/5'
-                                                            }`}
+                                                            className={`cursor-pointer transition-colors ${isBlocked
+                                                                ? 'bg-amber-950/30 hover:bg-amber-900/35'
+                                                                : isAttack
+                                                                    ? 'bg-red-950/30 hover:bg-red-900/40'
+                                                                    : 'hover:bg-white/5'
+                                                                }`}
                                                         >
 
-                                                            <td className={`py-3 font-mono font-bold ${
-                                                                isAttack
-                                                                    ? 'text-red-400'
-                                                                    : 'text-emerald-400'
-                                                            }`}>
+                                                            <td className={`py-3 font-mono font-bold ${isAttack
+                                                                ? 'text-red-400'
+                                                                : 'text-emerald-400'
+                                                                }`}>
                                                                 {isAttack
                                                                     ? `🚨 ${log.attack_type || log.type}`
                                                                     : '✅ NORMAL_VISIT'}
@@ -1486,11 +1748,10 @@ function App() {
                                                                 {ip}
                                                             </td>
 
-                                                            <td className={`py-3 font-mono text-xs ${
-                                                                hits >= 5
-                                                                    ? 'text-red-400 font-bold'
-                                                                    : 'opacity-75'
-                                                            }`}>
+                                                            <td className={`py-3 font-mono text-xs ${hits >= 5
+                                                                ? 'text-red-400 font-bold'
+                                                                : 'opacity-75'
+                                                                }`}>
                                                                 {hits}x
                                                             </td>
 
@@ -1524,11 +1785,10 @@ function App() {
                                                                         onClick={() =>
                                                                             handleToggleBlockIp(ip, 'block')
                                                                         }
-                                                                        className={`px-3 py-1 text-xs font-bold rounded transition-all disabled:opacity-50 ${
-                                                                            isAttack
-                                                                                ? 'bg-red-600 hover:bg-red-700 text-white'
-                                                                                : 'bg-white/10 hover:bg-white/20 text-white'
-                                                                        }`}
+                                                                        className={`px-3 py-1 text-xs font-bold rounded transition-all disabled:opacity-50 ${isAttack
+                                                                            ? 'bg-red-600 hover:bg-red-700 text-white'
+                                                                            : 'bg-white/10 hover:bg-white/20 text-white'
+                                                                            }`}
                                                                     >
                                                                         {busyIp === ip
                                                                             ? '...'
